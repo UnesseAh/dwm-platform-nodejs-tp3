@@ -1,20 +1,43 @@
 const express = require("express");
 const app = express();
-const postsRouter = require("./routes/posts");
-const pool = require("./config/db");
+const sequelize = require("./config/sequelize");
 
 app.use(express.json());
 
-app.use("/posts", postsRouter);
+// Charger les modules de routes
+app.use("/posts", require("./routes/posts"));
+app.use("/", require("./routes/ecommerce"));
 
-app.get("/users/:id/posts", require("./controllers/posts").getByUserId);
-
+// Intercepteur d'erreur centralisé Sequelize
 app.use((err, req, res, next) => {
-  console.error(err.stack);
+  if (err.name === "SequelizeUniqueConstraintError") {
+    return res
+      .status(400)
+      .json({ erreur: "Donnée dupliquée : cette entrée existe déjà." });
+  }
+  if (err.name === "SequelizeForeignKeyConstraintError") {
+    return res
+      .status(409)
+      .json({ erreur: "Violation de contrainte d'intégrité relationnelle." });
+  }
+  if (err.name === "SequelizeValidationError") {
+    return res.status(400).json({ erreur: err.errors.map((e) => e.message) });
+  }
+
+  console.error(err);
   res
     .status(500)
-    .json({ erreur: "Une erreur interne MySQL/Express est survenue" });
+    .json({
+      erreur: "Une anomalie critique s'est produite sur l'infrastructure ORM",
+    });
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`🚀 Serveur actif sur le port : ${PORT}`));
+
+// Synchronisation automatique et démarrage
+sequelize.sync({ alter: true }).then(() => {
+  console.log("✅ Base de données synchronisée avec succès via alter.");
+  app.listen(PORT, () =>
+    console.log(`🚀 Serveur actif sur http://localhost:${PORT}`),
+  );
+});
